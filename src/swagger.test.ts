@@ -92,3 +92,63 @@ describe('ApiProperty schema generation', () => {
     expect(props.get('age').required).toBe(false);
   });
 });
+
+
+describe('SwaggerModule with OrbitApplication-like objects', () => {
+  const { SwaggerModule } = require('./swagger.module');
+
+  @Controller('/users')
+  @ApiTags('users')
+  class UsersController {
+    @Get('/')
+    list() {}
+  }
+
+  test('createDocument collects controllers from app.getRoutes()', () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const fakeApp = {
+      getRoutes: () => [{ controller: UsersController }, { controller: UsersController }],
+    };
+    const doc = SwaggerModule.createDocument(fakeApp, base);
+    expect(Object.keys(doc.paths)).toContain('/users');
+  });
+
+  test('createDocument falls back to container.providersMap', () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const fakeApp = {
+      getContainer: () => ({ providersMap: new Map([[UsersController, {}]]) }),
+    };
+    const doc = SwaggerModule.createDocument(fakeApp, base);
+    expect(Object.keys(doc.paths)).toContain('/users');
+  });
+
+  test('setup mounts a middleware when app.get() is unavailable', async () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const doc = SwaggerModule.createDocument({ getRoutes: () => [{ controller: UsersController }] }, base);
+    const middlewares: any[] = [];
+    const fakeApp = { use: (fn: any) => middlewares.push(fn) };
+    SwaggerModule.setup('api-docs', fakeApp, doc);
+    expect(middlewares).toHaveLength(1);
+    const jsonRes = await middlewares[0](new Request('http://localhost/api-docs/json'), () => new Response('next'));
+    expect(jsonRes.headers.get('content-type')).toContain('application/json');
+    const uiRes = await middlewares[0](new Request('http://localhost/api-docs'), () => new Response('next'));
+    expect(uiRes.headers.get('content-type')).toContain('text/html');
+    const passThrough = await middlewares[0](new Request('http://localhost/users'), () => new Response('ok'));
+    expect(await passThrough.text()).toBe('ok');
+  });
+
+  test('setup prefers app.get() dynamic routes when present', () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const doc = SwaggerModule.createDocument({ getRoutes: () => [] }, base);
+    const routes: Record<string, Function> = {};
+    const fakeApp = { get: (path: string, fn: Function) => { routes[path] = fn; } };
+    SwaggerModule.setup('api-docs', fakeApp, doc);
+    expect(Object.keys(routes)).toEqual(['/api-docs/json', '/api-docs']);
+  });
+
+  test('setup throws for an unsupported app object', () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const doc = SwaggerModule.createDocument({ getRoutes: () => [] }, base);
+    expect(() => SwaggerModule.setup('api-docs', {}, doc)).toThrow('requires an Orbit application');
+  });
+});

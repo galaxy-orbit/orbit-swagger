@@ -20,20 +20,37 @@ export class SwaggerModule {
   static setup(path: string, app: any, document: OpenAPIDocument, options?: SwaggerModuleOptions): void {
     const swaggerPath = path.startsWith('/') ? path : `/${path}`;
     const jsonPath = options?.jsonDocumentUrl || `${swaggerPath}/json`;
-    
-    app.get(jsonPath, () => {
-      return new Response(JSON.stringify(document, null, 2), {
-        headers: { 'Content-Type': 'application/json' },
-      });
+
+    const jsonHandler = () => new Response(JSON.stringify(document, null, 2), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const uiHandler = () => new Response(this.generateSwaggerUI(document, swaggerPath), {
+      headers: { 'Content-Type': 'text/html' },
     });
 
-    if (options?.swaggerUiEnabled !== false) {
-      app.get(swaggerPath, () => {
-        return new Response(this.generateSwaggerUI(document, swaggerPath), {
-          headers: { 'Content-Type': 'text/html' },
-        });
-      });
+    // Nest-style dynamic route registration when the app exposes app.get().
+    if (typeof app?.get === 'function') {
+      app.get(jsonPath, jsonHandler);
+      if (options?.swaggerUiEnabled !== false) {
+        app.get(swaggerPath, uiHandler);
+      }
+      return;
     }
+
+    // OrbitApplication compatibility: mount a path-matching fetch middleware.
+    if (typeof app?.use === 'function') {
+      app.use(async (request: Request, next: () => Promise<Response>) => {
+        const pathname = new URL(request.url).pathname;
+        if (request.method === 'GET' && pathname === jsonPath) return jsonHandler();
+        if (options?.swaggerUiEnabled !== false && request.method === 'GET' && pathname === swaggerPath) {
+          return uiHandler();
+        }
+        return next();
+      });
+      return;
+    }
+
+    throw new Error('SwaggerModule.setup() requires an Orbit application with get() or use()');
   }
 
   private static getControllersFromApp(app: any, options?: SwaggerDocumentOptions): any[] {
@@ -49,14 +66,31 @@ export class SwaggerModule {
       return app.getControllers();
     }
 
-    if (app.container) {
+    // OrbitApplication: routes carry the controller classes directly.
+    if (typeof app.getRoutes === 'function') {
+      const seen = new Set<any>();
       const controllers: any[] = [];
-      for (const [token, provider] of app.container.providers) {
-        if (typeof token === 'function' && token.name?.endsWith('Controller')) {
-          controllers.push(token);
+      for (const route of app.getRoutes()) {
+        if (route?.controller && !seen.has(route.controller)) {
+          seen.add(route.controller);
+          controllers.push(route.controller);
         }
       }
-      return controllers;
+      if (controllers.length > 0) return controllers;
+    }
+
+    const container = typeof app.getContainer === 'function' ? app.getContainer() : app.container;
+    if (container) {
+      const providers = container.providersMap ?? container.providers;
+      if (providers) {
+        const controllers: any[] = [];
+        for (const [token] of providers) {
+          if (typeof token === 'function' && token.name?.endsWith('Controller')) {
+            controllers.push(token);
+          }
+        }
+        return controllers;
+      }
     }
 
     return [];

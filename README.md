@@ -10,9 +10,6 @@ Part of the [Orbit framework](https://github.com/galaxy-orbit/packages) — a Ne
 ```bash
 bun add @galaxy-stack/orbit-swagger
 ```
-
-# @galaxy-stack/orbit-swagger
-
 ## Mô tả
 Module tạo tài liệu API tự động với OpenAPI 3.0/Swagger cho Orbit.
 
