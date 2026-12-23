@@ -146,6 +146,65 @@ describe('SwaggerModule with OrbitApplication-like objects', () => {
     expect(Object.keys(routes)).toEqual(['/api-docs/json', '/api-docs']);
   });
 
+  test('setup keeps using middleware for Orbit apps that gained a DI app.get(token) helper', () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const doc = SwaggerModule.createDocument({ getRoutes: () => [] }, base);
+    const middlewares: any[] = [];
+    const fakeApp = {
+      get: (_token: any) => Promise.resolve(undefined),
+      getRoutes: () => [],
+      getContainer: () => ({}),
+      use: (fn: any) => middlewares.push(fn),
+    };
+    SwaggerModule.setup('api-docs', fakeApp, doc);
+    expect(middlewares).toHaveLength(1);
+  });
+
+  test('createDocument prepends the app global prefix unless ignoreGlobalPrefix is set', () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const fakeApp = {
+      getRoutes: () => [{ controller: UsersController }],
+      getGlobalPrefix: () => 'api',
+    };
+    const doc = SwaggerModule.createDocument(fakeApp, base);
+    expect(Object.keys(doc.paths)).toContain('/api/users');
+    expect(Object.keys(doc.paths)).not.toContain('/users');
+
+    const ignored = SwaggerModule.createDocument(fakeApp, base, { ignoreGlobalPrefix: true });
+    expect(Object.keys(ignored.paths)).toContain('/users');
+
+    const explicit = SwaggerModule.createDocument(fakeApp, base, { globalPrefix: 'v2' });
+    expect(Object.keys(explicit.paths)).toContain('/v2/users');
+  });
+
+  test('setup can mount Swagger UI under the app global prefix with useGlobalPrefix', async () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const doc = SwaggerModule.createDocument({ getRoutes: () => [] }, base);
+    const middlewares: any[] = [];
+    const fakeApp = {
+      getRoutes: () => [],
+      getGlobalPrefix: () => '/api/',
+      use: (fn: any) => middlewares.push(fn),
+    };
+    SwaggerModule.setup('docs', fakeApp, doc, { useGlobalPrefix: true });
+    const jsonRes = await middlewares[0](new Request('http://localhost/api/docs/json'), () => new Response('next'));
+    expect(jsonRes.headers.get('content-type')).toContain('application/json');
+    const uiRes = await middlewares[0](new Request('http://localhost/api/docs'), () => new Response('next'));
+    expect(uiRes.headers.get('content-type')).toContain('text/html');
+  });
+
+  test('createDocument understands object-form @Controller and route metadata ({ path, host })', () => {
+    const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
+    const { Controller, Get } = require('@galaxy-stack/orbit-core');
+    @Controller({ path: 'v2/users', host: 'api.example.com' })
+    class HostController {
+      @Get({ path: 'stats', host: 'admin.example.com' })
+      stats() {}
+    }
+    const doc = SwaggerModule.createDocument({ getRoutes: () => [{ controller: HostController }] }, base);
+    expect(Object.keys(doc.paths)).toContain('/v2/users/stats');
+  });
+
   test('setup throws for an unsupported app object', () => {
     const base = { openapi: '3.0.3', info: { title: 'T', version: '1' } } as any;
     const doc = SwaggerModule.createDocument({ getRoutes: () => [] }, base);

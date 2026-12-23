@@ -99,6 +99,22 @@ await app.listen(3000);
 // JSON spec tại: http://localhost:3000/api-docs/json
 ```
 
+### Global prefix (orbit-core 0.4.0+)
+
+If the app calls `app.setGlobalPrefix('api')`, `SwaggerModule.createDocument` prepends that prefix to every documented path automatically (pass `{ ignoreGlobalPrefix: true }` to keep bare controller paths, or `{ globalPrefix: 'v2' }` to override it). Pass `{ useGlobalPrefix: true }` to `SwaggerModule.setup` to mount the UI and JSON spec under the same prefix (`/api/api-docs`, `/api/api-docs/json`):
+
+```typescript
+app.setGlobalPrefix('api');
+
+const document = SwaggerModule.createDocument(app, config); // paths are /api/...
+SwaggerModule.setup('api-docs', app, document, { useGlobalPrefix: true });
+// UI: http://localhost:3000/api/api-docs — JSON: http://localhost:3000/api/api-docs/json
+```
+
+Controller and route decorators in object form (`@Controller({ path: 'users', host: 'api.example.com' })`, `@Get({ path: 'stats', host: 'admin.example.com' })`) are read through their `path` field, so host-based routes are documented like plain routes.
+
+> Note: `SwaggerModule.setup` detects Nest-style apps by `app.get(path, handler)` without `getRoutes()`; Orbit apps (which expose `getRoutes()` and a DI `app.get(token)` helper) always use the middleware mount.
+
 ## Exclude Endpoints
 
 ```typescript

@@ -28,6 +28,13 @@ const CONTROLLER_METADATA = 'orbit:controller';
 const ROUTE_PATH_METADATA = 'orbit:route:path';
 const ROUTE_METHOD_METADATA = 'orbit:route:method';
 
+/** Controller/route decorator options can be a string or an options object (e.g. { path, host }). */
+function readPathOption(value: any): string {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && typeof value.path === 'string') return value.path;
+  return '';
+}
+
 export class SwaggerExplorer {
   private schemas: Map<string, OpenAPISchema> = new Map();
 
@@ -43,7 +50,8 @@ export class SwaggerExplorer {
         continue;
       }
 
-      const controllerPath = Reflect.getMetadata(CONTROLLER_METADATA, controller) || '';
+      const controllerPath = readPathOption(Reflect.getMetadata(CONTROLLER_METADATA, controller));
+      const globalPrefix = options?.ignoreGlobalPrefix ? '' : (options?.globalPrefix || '');
       const controllerTags = Reflect.getMetadata(API_TAGS_METADATA, controller) || [controller.name.replace('Controller', '')];
       const controllerSecurity = Reflect.getMetadata(API_BEARER_AUTH_METADATA, controller) ||
                                   Reflect.getMetadata(API_SECURITY_METADATA, controller);
@@ -60,12 +68,12 @@ export class SwaggerExplorer {
         }
 
         // Orbit stores route metadata on (prototype, propertyKey) pairs
-        const routePath = Reflect.getMetadata(ROUTE_PATH_METADATA, prototype, methodName);
+        const routePath = readPathOption(Reflect.getMetadata(ROUTE_PATH_METADATA, prototype, methodName));
         const httpMethod = Reflect.getMetadata(ROUTE_METHOD_METADATA, prototype, methodName);
 
         if (!httpMethod) continue;
 
-        const fullPath = this.normalizePath(`/${controllerPath}/${routePath || ''}`);
+        const fullPath = this.normalizePath(`/${globalPrefix}/${controllerPath}/${routePath || ''}`);
         
         if (!paths[fullPath]) {
           paths[fullPath] = {};

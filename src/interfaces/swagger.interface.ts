@@ -180,6 +180,12 @@ export interface SwaggerDocumentOptions {
   exclude?: any[];
   extraModels?: any[];
   ignoreGlobalPrefix?: boolean;
+  /**
+   * Global prefix to prepend to documented paths. When omitted and the app
+   * exposes `getGlobalPrefix()` (orbit-core 0.4.0+), that prefix is used
+   * automatically unless `ignoreGlobalPrefix` is true.
+   */
+  globalPrefix?: string;
   deepScanRoutes?: boolean;
   operationIdFactory?: (controllerKey: string, methodKey: string) => string;
 }

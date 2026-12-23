@@ -12,14 +12,29 @@ export class SwaggerModule {
   ): OpenAPIDocument {
     const explorer = new SwaggerExplorer();
     const controllers = this.getControllersFromApp(app, options);
-    
-    this.document = explorer.exploreControllers(controllers, config, options);
+    const globalPrefix = options?.ignoreGlobalPrefix
+      ? ''
+      : (options?.globalPrefix ?? this.readGlobalPrefix(app));
+
+    this.document = explorer.exploreControllers(controllers, config, { ...options, globalPrefix });
     return this.document;
   }
 
+  private static readGlobalPrefix(app: any): string {
+    if (typeof app?.getGlobalPrefix === 'function') {
+      const prefix = app.getGlobalPrefix();
+      return typeof prefix === 'string' ? prefix : '';
+    }
+    return '';
+  }
+
   static setup(path: string, app: any, document: OpenAPIDocument, options?: SwaggerModuleOptions): void {
-    const swaggerPath = path.startsWith('/') ? path : `/${path}`;
-    const jsonPath = options?.jsonDocumentUrl || `${swaggerPath}/json`;
+    const globalPrefix = options?.useGlobalPrefix ? this.readGlobalPrefix(app) : '';
+    const normalizedPrefix = globalPrefix ? `/${globalPrefix.replace(/^\/+|\/+$/g, '')}` : '';
+    const base = path.startsWith('/') ? path : `/${path}`;
+    const swaggerPath = options?.useGlobalPrefix ? `${normalizedPrefix}${base}` : base;
+    const jsonPath = options?.jsonDocumentUrl
+      || (options?.useGlobalPrefix ? `${normalizedPrefix}${base}/json` : `${base}/json`);
 
     const jsonHandler = () => new Response(JSON.stringify(document, null, 2), {
       headers: { 'Content-Type': 'application/json' },
@@ -28,8 +43,11 @@ export class SwaggerModule {
       headers: { 'Content-Type': 'text/html' },
     });
 
-    // Nest-style dynamic route registration when the app exposes app.get().
-    if (typeof app?.get === 'function') {
+    // Nest-style dynamic route registration. Nest applications expose
+    // get(path, handler) but no getRoutes(); OrbitApplication also has a DI
+    // get(token) helper (core 0.4.0+) plus getRoutes()/use(), so Orbit apps
+    // always take the middleware branch below.
+    if (typeof app?.get === 'function' && typeof app?.getRoutes !== 'function') {
       app.get(jsonPath, jsonHandler);
       if (options?.swaggerUiEnabled !== false) {
         app.get(swaggerPath, uiHandler);
